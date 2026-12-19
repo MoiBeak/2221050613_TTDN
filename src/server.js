@@ -1,0 +1,391 @@
+const e = require("express");
+const pool = require("./config/db");
+const express = require("express");
+
+const app = express();
+
+const PORT = 3000;
+
+app.use(express.json());
+
+// them san pham API 1
+app.post("/api/products", async (req, res) => {
+  try {
+    const { product_name, category_id, unit, description } = req.body;
+    //kiem tra du lieu dau vao
+    if (!product_name || !category_id) {
+      return res.status(400).json({
+        success: false,
+        message: "ten san pham va danh muc la bat buoc",
+      });
+    }
+    const sql = `
+        insert into products
+        (product_name,category_id,unit, description)
+        value(?, ?, ?, ?)`;
+    const [result] = await pool.query(sql, [
+      product_name,
+      category_id,
+      unit || null,
+      description || null,
+    ]);
+    //tra ket qua
+    return res.status(201).json({
+      success: true,
+      message: "them san pham thanh cong",
+      data: {
+        product_id: result.insertId,
+        product_name,
+        category_id,
+        unit,
+        description,
+      },
+    });
+  } catch (error) {
+    console.log("loi them san pham:", error);
+    return res.status(500).json({
+      success: false,
+      message: "khong the them san pham",
+    });
+  }
+});
+
+//Get danh sach san pham APi so 2
+app.get("/api/products", async (req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT * from products");
+    return res.status(200).json({
+      success: true,
+      message: "lay du lieu thanh cong",
+      data: rows,
+    });
+  } catch (error) {
+    console.log("loi k tim thay danh sach", error);
+    return res.status(500).json({
+      success: false,
+      message: "khong tim thay danh sach san pham",
+    });
+  }
+});
+
+//tim kiem san pham theo ten API so 4
+app.get("/api/products/search", async (req, res) => {
+  try {
+    const keyword = `%${req.query.name}%`;
+    const [rows] = await pool.query(
+      "SELECT * from products where product_name like ?",
+      [keyword],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "khong tim thay san pham",
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: "danh sach san pham ",
+      data: rows,
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
+});
+
+//get san pham theo id APi 3
+app.get("/api/products/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "du lieu khong hop le",
+      });
+    }
+    const [rows] = await pool.query(
+      "SELECT * from products where product_id = ?",
+      [id],
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "khong tim thay san pham",
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: "tim thay san pham",
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "loi sever ",
+    });
+  }
+});
+
+// api so 5 cap nhat thong tin san pham bang put
+app.put("/api/products/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { product_name } = req.body;
+    //kiem tra id
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "ID san pham khong hop le",
+      });
+    }
+    // Kiem tra ten san pham
+    if (!product_name) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui long nhap ten san pham",
+      });
+    }
+    const [rows] = await pool.query(
+      "SELECT * from products where product_id = ?",
+      [id],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "san pham k ton tai",
+      });
+    }
+    await pool.query(
+      "update products set product_name = ? where product_id = ?",
+      [product_name, id],
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "cap nhat thong tin thanh cong",
+      data: {
+        ...rows[0],
+        product_name: product_name,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
+});
+
+// API 6 xac nhan phieu nhap
+app.put("/api/import-receipts/:id/complete", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "du lieu dau vao (id) khong hop le",
+    });
+  }
+  const connection = await pool.getConnection();
+  try {
+    //  Bat dau transaction
+    await connection.beginTransaction();
+
+    //kiem tra phieu nhap va khoa dong du lieu
+    const [receipts] = await connection.query(
+      ` Select import_id, status
+      from import_receipts
+      where import_id = ?
+      for update`,
+      [id],
+    );
+    if (receipts.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        success: false,
+        message: "phieu nhap khong ton tai",
+      });
+    }
+    // chi cho phep xac nhan phieu draft
+    if (receipts[0].status !== "DRAFT") {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "phieu nhap khong o trang thai DRAFT",
+      });
+    }
+    // lay chi tiet phieu nhap
+    const [details] = await connection.query(
+      ` select product_id, quantity
+        from import_details
+        where import_id = ?`,
+      [id],
+    );
+    if (details.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: "phieu nhap chx co san pham",
+      });
+    }
+    // cong so luong vao kho
+    for (const item of details) {
+      await connection.query(
+        `insert into inventories (product_id, quantity)
+          value (?, ?)
+          on duplicate key update
+          quantity = quantity + values(quantity)`,
+        [item.product_id, item.quantity],
+      );
+    }
+    // cap nhat trang thai phieu nhap
+    await connection.query(
+      `update import_receipts
+      set status = "COMPLETED"
+      where import_id = ?`,
+      [id],
+    );
+    // xac nhan transaction
+    await connection.commit();
+    return res.status(200).json({
+      success: true,
+      message: "xac nhan phieu nhap thanh cong",
+      data: {
+        import_id: id,
+        status: "COMPLETED",
+      },
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error("loi xac nhan phieu nhap", error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever khi xac nhan phieu nhap",
+    });
+  } finally {
+    connection.release();
+  }
+});
+//Them danh muc san pham (api 7)
+app.post("/api/categories", async (req, res) => {
+  try {
+    const { category_name, description } = req.body;
+    if (typeof category_name !== "string" || category_name.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "ten k duoc de trong hoac chi co dau cach",
+      });
+    }
+    const categoriesName = category_name.trim();
+    const sql = `
+            insert into categories(category_name, description)
+            values(?, ?)
+              `;
+
+    const [result] = await pool.query(sql, [
+      categoriesName,
+      description || null,
+    ]);
+
+    return res.status(201).json({
+      success: true,
+      message: "them danh muc san pham thanh cong",
+      data: {
+        category_id: result.insertId,
+        category_name: categoriesName,
+        description,
+      },
+    });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return res
+        .status(409)
+        .json({ success: false, message: "danh muc san pham da ton tai" });
+    }
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: " loi Server",
+    });
+  }
+});
+// lay danh sach danh muc( api 8)
+app.get("/api/categories", async (req, res) => {
+  try {
+    const [rows] = await pool.query(`select * from categories`);
+    return res.status(200).json({
+      success: true,
+      message: "lay danh sach danh muc thanh cong",
+      data: rows,
+    });
+  } catch (error) {
+    console.log("loi lay danh sach danh muc", error);
+    return res.status(500).json({
+      success: false,
+      message: " loi sever",
+    });
+  }
+});
+// them nha cung cap (api 9)
+app.post("/api/suppliers", async (req, res) => {
+  try {
+    const { supplier_name, phone, address, email } = req.body;
+    if (typeof supplier_name !== "string" || supplier_name.trim() === "") {
+      return res.status(400).json({
+        success: false,
+        message: "du lieu ten nha cung cap k hop le",
+      });
+    }
+    const supplierName = supplier_name.trim();
+    const sql = `insert into suppliers(supplier_name, phone, address, email)
+                  value(?, ?, ?, ?)`;
+    const [result] = await pool.query(sql, [
+      supplierName,
+      phone || null,
+      address || null,
+      email || null,
+    ]);
+    return res.status(201).json({
+      success: true,
+      message: "them nha cung cap thanh cong",
+      data: { supplier_id: result.insertId, supplier_name: supplierName },
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
+});
+// lay danh sach nha cung cap(api 10)
+app.get("/api/suppliers", async (req, res) => {
+  try {
+    const [rows] = await pool.query(`select * from suppliers`);
+    return res.status(200).json({
+      success: true,
+      message: "danh sach nha cung cap",
+      data: rows,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
+});
+// cap nhat trang thai nha cung cap (api 11)
+app.put("/api/suppliers/:id/status", async (req, res) => {
+  try {
+  } catch (error) {}
+});
+// khoi dong lai Server
+app.listen(PORT, () => {
+  console.log(`Server is running at http://localhost:${PORT}`);
+});
