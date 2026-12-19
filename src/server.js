@@ -383,7 +383,49 @@ app.get("/api/suppliers", async (req, res) => {
 // cap nhat trang thai nha cung cap (api 11)
 app.put("/api/suppliers/:id/status", async (req, res) => {
   try {
-  } catch (error) {}
+    const supplierId = Number(req.params.id);
+
+    if (!Number.isInteger(supplierId) || supplierId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao khong hop le",
+      });
+    }
+
+    const { is_active } = req.body;
+
+    if (!Number.isInteger(is_active) || ![0, 1].includes(is_active)) {
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao k hop le",
+      });
+    }
+    const [rows] = await pool.query(
+      "select supplier_id from suppliers where supplier_id = ?",
+      [supplierId],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "k tim thay nha cung cap ",
+      });
+    }
+    await pool.query(
+      "update suppliers set is_active = ? WHERE supplier_id = ?",
+      [is_active, supplierId],
+    );
+    return res.status(200).json({
+      success: true,
+      message: "thay doi trang thai thanh cong",
+      data: { supplier_id: supplierId, is_active: is_active },
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
 });
 // khoi dong lai Server
 app.listen(PORT, () => {
