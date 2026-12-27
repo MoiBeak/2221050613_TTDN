@@ -628,7 +628,42 @@ app.post("/api/import-receipts/:id/details", async (req, res) => {
     }
   }
 });
+// lay danh sach phieu nhap kho (api 14)
+// API 14: Lấy danh sách phiếu nhập
+app.get("/api/import-receipts", async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        ir.import_id,
+        s.supplier_name,
+        u.user_id,
+        u.full_name,
+        ir.import_date,
+        ir.note,
+        ir.status,
+        ir.created_at
+      FROM import_receipts ir
+      JOIN suppliers s
+        ON ir.supplier_id = s.supplier_id
+      JOIN users u
+        ON ir.created_by = u.user_id
+      ORDER BY ir.import_id DESC
+    `);
 
+    return res.status(200).json({
+      success: true,
+      message: "Lay danh sach phieu nhap thanh cong",
+      data: rows,
+    });
+  } catch (error) {
+    console.error("Loi lay danh sach phieu nhap:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Loi server",
+    });
+  }
+});
 // khoi dong lai Server
 app.listen(PORT, () => {
   console.log(`Server is running at http://localhost:${PORT}`);
