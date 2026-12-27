@@ -664,6 +664,60 @@ app.get("/api/import-receipts", async (req, res) => {
     });
   }
 });
+// lay thong tin chi tiet mot phieu nhap (api 15)
+
+app.get("/api/import-receipts/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "id khong hop le",
+      });
+    }
+    const [rows] = await pool.query(
+      `select 
+                                      ir.import_id,
+                                      s.supplier_name,
+                                      u.full_name,
+                                      ir.import_date,
+                                      ir.status,
+                                      p.product_name,
+                                      id.unit_price,
+                                      id.quantity,
+                                      ir.note,
+                                      p.unit
+                                    from import_receipts ir 
+                                    join suppliers s 
+                                      on ir.supplier_id = s.supplier_id 
+                                    join  users u 
+                                      on ir.created_by = u.user_id 
+                                    left join import_details id 
+                                      on id.import_id =ir.import_id 
+                                    left join products p 
+                                      on id.product_id = p.product_id 
+                                    where ir.import_id = ? `,
+      [id],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "id phieu nhap k ton tai",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "truy xuat du lieu thanh cong",
+      data: rows,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "loi sever",
+    });
+  }
+});
 // khoi dong lai Server
 app.listen(PORT, () => {
   console.log(`Server is running at http://localhost:${PORT}`);
