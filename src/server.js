@@ -718,6 +718,66 @@ app.get("/api/import-receipts/:id", async (req, res) => {
     });
   }
 });
+//tao phieu xuat kho (api 17)
+app.post("/api/export-receipts", async (req, res) => {
+  try {
+    const { receiver_name, receiver_phone, note } = req.body;
+
+    if (
+      typeof receiver_name !== "string" ||
+      receiver_name.length > 100 ||
+      receiver_name.trim() === ""
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "ten nguoi nhan k hop le",
+      });
+    }
+    if (
+      receiver_phone !== undefined &&
+      (typeof receiver_phone !== "string" ||
+        receiver_phone.length > 20 ||
+        receiver_phone.trim() === "")
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "so dien thoai k hop le",
+      });
+    }
+    if (
+      note !== undefined &&
+      (typeof note !== "string" || note.length > 255 || note.trim() === "")
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "note k hop le",
+      });
+    }
+
+    const [result] = await pool.query(
+      "insert into export_receipts (created_by, receiver_name, receiver_phone, note, status) values(?, ?, ?, ?, ?) ",
+      [1, receiver_name, receiver_phone || null, note || null, "DRAFT"],
+    );
+    return res.status(201).json({
+      success: true,
+      message: "Tao phieu xuat thanh cong",
+      data: {
+        export_id: result.insertId,
+        created_by: 1,
+        receiver_name,
+        receiver_phone: receiver_phone || null,
+        note: note || null,
+        status: "DRAFT",
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({
+      success: false,
+      message: "Loi server",
+    });
+  }
+});
 // khoi dong lai Server
 app.listen(PORT, () => {
   console.log(`Server is running at http://localhost:${PORT}`);
