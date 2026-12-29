@@ -427,7 +427,7 @@ app.put("/api/suppliers/:id/status", async (req, res) => {
     });
   }
 });
-//tao phieu nhap kho moi
+//tao phieu nhap kho moi (api 12)
 app.post("/api/import-receipts", async (req, res) => {
   try {
     const { supplier_id, note } = req.body;
@@ -629,7 +629,6 @@ app.post("/api/import-receipts/:id/details", async (req, res) => {
   }
 });
 // lay danh sach phieu nhap kho (api 14)
-// API 14: Lấy danh sách phiếu nhập
 app.get("/api/import-receipts", async (req, res) => {
   try {
     const [rows] = await pool.query(`
@@ -778,6 +777,132 @@ app.post("/api/export-receipts", async (req, res) => {
     });
   }
 });
+//them san pham vao phieu xuat(api 18)
+app.post("/api/export-receipts/:id/details", async (req, res) => {
+  let connection;
+  let transactionStarted = false;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      await connection.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao k hop le",
+      });
+    }
+    const [rows] = await connection.query(
+      "select export_id, status from export_receipts where export_id = ?  for update;",
+      [id],
+    );
+    if (rows.length === 0) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({
+        success: false,
+        message: "k tim thay phieu xuat",
+      });
+    }
+    if (rows[0].status !== "DRAFT") {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(400).json({
+        success: false,
+        message: "trang thai cua phieu k hop le",
+      });
+    }
+    const { product_id, quantity } = req.body;
+    if (!Number.isInteger(product_id) || product_id <= 0) {
+      await connection.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao k hop le",
+      });
+    }
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      await connection.rollback();
+      transactionStarted = false;
+
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao k hop le",
+      });
+    }
+    const [newRows] = await connection.query(
+      "select product_id, is_active from products where product_id = ? for update",
+      [product_id],
+    );
+    if (newRows.length === 0) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(404).json({
+        success: false,
+        message: "san pham k ton tai",
+      });
+    }
+    if (newRows[0].is_active === 0) {
+      await connection.rollback();
+      transactionStarted = false;
+      return res.status(400).json({
+        success: false,
+        message: "san pham da ngung hoat dong",
+      });
+    }
+    const [result] = await connection.query(
+      "select export_detail_id, quantity from export_details where export_id = ? and product_id = ? for update",
+      [id, product_id],
+    );
+    if (result.length === 0) {
+      await connection.query(
+        "insert into export_details (export_id, product_id, quantity) values (?, ?, ?);",
+        [id, product_id, quantity],
+      );
+      await connection.commit();
+      transactionStarted = false;
+      return res.status(201).json({
+        success: true,
+        message: "them san pham vao phieu xuat thanh cong",
+      });
+    } else {
+      const newQuantity = Number(result[0].quantity) + quantity;
+      await connection.query(
+        "update export_details set quantity = ? where export_detail_id = ?  ",
+        [newQuantity, result[0].export_detail_id],
+      );
+      await connection.commit();
+      transactionStarted = false;
+      return res.status(200).json({
+        success: true,
+        message: "cap nhat so luong san pham thanh cong",
+      });
+    }
+  } catch (error) {
+    if (connection && transactionStarted) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error("Rollback failed:", rollbackError);
+      }
+    }
+    console.error(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "loi server",
+    });
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+});
+
 // khoi dong lai Server
 app.listen(PORT, () => {
   console.log(`Server is running at http://localhost:${PORT}`);
