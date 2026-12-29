@@ -902,7 +902,90 @@ app.post("/api/export-receipts/:id/details", async (req, res) => {
     }
   }
 });
-
+//get ra danh sach phieu xuat (api 19)
+app.get("/api/export-receipts", async (req, res) => {
+  try {
+    const [rows] = await pool.query(`SELECT
+                                        er.export_id,
+                                        u.user_id,
+                                        u.full_name,
+                                        er.receiver_name,
+                                        er.receiver_phone,
+                                        er.export_date,
+                                        er.note,
+                                        er.status,
+                                        er.created_at
+                                    FROM export_receipts er
+                                    JOIN users u ON er.created_by = u.user_id
+                                    ORDER BY er.export_id DESC;`);
+    return res.status(200).json({
+      success: true,
+      message: "danh sach phieu xuat",
+      data: rows,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "loi server",
+    });
+  }
+});
+//Lay chi tiet mot phieu xuat (api 20)
+app.get("/api/export-receipts/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "du lieu dau vao k hop le",
+      });
+    }
+    const [rows] = await pool.query(
+      `SELECT
+                                        er.export_id,
+                                        u.user_id,
+                                        u.full_name,
+                                        er.receiver_name,
+                                        er.receiver_phone,
+                                        er.export_date,
+                                        er.note,
+                                        er.status,
+                                        er.created_at,
+                                        ed.export_detail_id,
+                                        p.product_id,
+                                        p.product_name,
+                                        p.unit,
+                                        ed.quantity
+                                    FROM export_receipts er
+                                    JOIN users u
+                                        ON er.created_by = u.user_id
+                                    LEFT JOIN export_details ed
+                                        ON er.export_id = ed.export_id
+                                    LEFT JOIN products p
+                                        ON ed.product_id = p.product_id
+                                    WHERE er.export_id = ?;`,
+      [id],
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "phieu xuat k ton tai",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "lay ra du lieu phieu xuat thanh cong",
+      data: rows,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      success: false,
+      message: "loi server",
+    });
+  }
+});
 // khoi dong lai Server
 app.listen(PORT, () => {
   console.log(`Server is running at http://localhost:${PORT}`);
